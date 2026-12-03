@@ -107,16 +107,13 @@
     const controles = new OrbitControls(camara, renderizador.domElement);
     controles.enableDamping = true;
 
-    const luzAmbiente = new THREE.AmbientLight(0xffffff, 1.25);
+    // Iluminación base estable sin exceso de luz
+    const luzAmbiente = new THREE.AmbientLight(0xffffff, 1.0);
     escena.add(luzAmbiente);
 
-    const luzDireccional = new THREE.DirectionalLight(0xfff7e6, 1.5);
+    const luzDireccional = new THREE.DirectionalLight(0xffffff, 1.2);
     luzDireccional.position.set(6, 10, 6);
     escena.add(luzDireccional);
-
-    const luzNivelMax = new THREE.PointLight(0xffe58f, 0, 12);
-    luzNivelMax.position.set(0, 3.5, 0);
-    escena.add(luzNivelMax);
 
     const suelo = new THREE.Mesh(
       new THREE.CircleGeometry(8, 48),
@@ -133,84 +130,36 @@
       if (nivel <= 4) {
         return {
           nombre: 'Etapa 1: Asentamiento inicial',
-          detalle: 'Color y escala base del modelo.',
-          multiplicadorEscala: 1.0,
-          tinteHex: null,
-          fuerzaTinte: 0,
-          metalness: 0.05,
-          roughness: 0.85,
-          emissiveHex: 0x000000,
-          emissiveIntensity: 0,
-          luzMax: 0
+          detalle: 'Escala base y brillo inicial.'
         };
       }
       if (nivel <= 9) {
         return {
           nombre: 'Etapa 2: Puesto fortificado',
-          detalle: 'Crece ligeramente conservando sus colores.',
-          multiplicadorEscala: 1.07,
-          tinteHex: 0xffffff,
-          fuerzaTinte: 0.05,
-          metalness: 0.08,
-          roughness: 0.78,
-          emissiveHex: 0x000000,
-          emissiveIntensity: 0,
-          luzMax: 0
+          detalle: 'Crece cada nivel con un leve aumento de brillo.'
         };
       }
       if (nivel <= 14) {
         return {
           nombre: 'Etapa 3: Fortaleza',
-          detalle: 'Mayor tamaño y definición sutil.',
-          multiplicadorEscala: 1.14,
-          tinteHex: 0xf8fafc,
-          fuerzaTinte: 0.08,
-          metalness: 0.14,
-          roughness: 0.68,
-          emissiveHex: 0x1e293b,
-          emissiveIntensity: 0.04,
-          luzMax: 0
+          detalle: 'Mayor tamaño y brillo sutil progresivo.'
         };
       }
       if (nivel <= 19) {
         return {
           nombre: 'Etapa 4: Ciudadela',
-          detalle: 'Escala más amplia con ligero realce.',
-          multiplicadorEscala: 1.21,
-          tinteHex: 0xfef9c3,
-          fuerzaTinte: 0.1,
-          metalness: 0.2,
-          roughness: 0.58,
-          emissiveHex: 0x334155,
-          emissiveIntensity: 0.06,
-          luzMax: 0
+          detalle: 'Más grande con brillo moderado.'
         };
       }
       if (nivel <= 24) {
         return {
           nombre: 'Etapa 5: Bastión Real',
-          detalle: 'Presencia imponente con toque cálido suave.',
-          multiplicadorEscala: 1.28,
-          tinteHex: 0xfef08a,
-          fuerzaTinte: 0.14,
-          metalness: 0.26,
-          roughness: 0.48,
-          emissiveHex: 0x78350f,
-          emissiveIntensity: 0.08,
-          luzMax: 0.8
+          detalle: 'Tamaño alto y brillo controlado.'
         };
       }
       return {
-        nombre: 'Etapa 6: Castillo Imperial (NIVEL MÁXIMO 25)',
-        detalle: 'Tamaño máximo y realce dorado equilibrado sin tapar detalles.',
-        multiplicadorEscala: 1.36,
-        tinteHex: 0xfde047,
-        fuerzaTinte: 0.18,
-        metalness: 0.32,
-        roughness: 0.4,
-        emissiveHex: 0xd97706,
-        emissiveIntensity: 0.12,
-        luzMax: 2.0
+        nombre: 'Etapa 6: Castillo Imperial (Nivel 25)',
+        detalle: 'Tamaño máximo con brillo suave sin quemarse.'
       };
     }
 
@@ -220,13 +169,19 @@
       document.getElementById('slider-nivel').value = nivel;
 
       const etapa = obtenerEtapa(nivel);
-      const microExtra = 1 + (nivel - 1) * 0.004;
-      const escalaFinal = etapa.multiplicadorEscala * microExtra;
+      // Progreso de 0 (nivel 1) a 1 (nivel 25)
+      const progreso = (nivel - 1) / 24;
+
+      // Crece cada nivel de forma continua hasta +45% en el nivel 25
+      const escalaFinal = 1 + progreso * 0.45;
+
+      // Brillo suave que sube poco a poco sin volverse blanco
+      const brilloExtra = progreso * 0.14;
+      const roughnessAjustado = Math.max(0.35, 0.85 - progreso * 0.45);
+      const metalnessAjustado = Math.min(0.25, progreso * 0.25);
 
       document.getElementById('info-etapa').innerHTML =
         `<strong>${etapa.nombre}</strong><br>${etapa.detalle}`;
-
-      luzNivelMax.intensity = etapa.luzMax;
 
       if (!modeloCastillo) return;
 
@@ -235,27 +190,27 @@
       modeloCastillo.traverse((hijo) => {
         if (hijo.isMesh && hijo.material) {
           if (!materialesOriginales.has(hijo.uuid)) {
-            materialesOriginales.set(
-              hijo.uuid,
-              hijo.material.color ? hijo.material.color.clone() : new THREE.Color(0xffffff)
-            );
+            materialesOriginales.set(hijo.uuid, {
+              color: hijo.material.color ? hijo.material.color.clone() : new THREE.Color(0xffffff),
+              emissive: hijo.material.emissive ? hijo.material.emissive.clone() : new THREE.Color(0x000000)
+            });
           }
-          const colorBase = materialesOriginales.get(hijo.uuid).clone();
-          if (etapa.tinteHex && etapa.fuerzaTinte > 0) {
-            colorBase.lerp(new THREE.Color(etapa.tinteHex), etapa.fuerzaTinte);
-          }
+
+          const base = materialesOriginales.get(hijo.uuid);
+
           if ('color' in hijo.material && hijo.material.color) {
-            hijo.material.color.copy(colorBase);
+            hijo.material.color.copy(base.color);
           }
           if ('metalness' in hijo.material) {
-            hijo.material.metalness = etapa.metalness;
+            hijo.material.metalness = metalnessAjustado;
           }
           if ('roughness' in hijo.material) {
-            hijo.material.roughness = etapa.roughness;
+            hijo.material.roughness = roughnessAjustado;
           }
           if ('emissive' in hijo.material && hijo.material.emissive) {
-            hijo.material.emissive.setHex(etapa.emissiveHex);
-            hijo.material.emissiveIntensity = etapa.emissiveIntensity;
+            // Brillo suave usando el propio color del material o tono cálido tenue
+            hijo.material.emissive.copy(base.color).multiplyScalar(0.35);
+            hijo.material.emissiveIntensity = brilloExtra;
           }
           hijo.material.needsUpdate = true;
         }
