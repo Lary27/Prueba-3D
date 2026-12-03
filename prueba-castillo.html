@@ -1,1 +1,326 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Prueba Castillo 3D (Niveles 1 al 25)</title>
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      font-family: Arial, sans-serif;
+      background: #1b2232;
+      color: #ffffff;
+    }
+    #panel {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      background: rgba(15, 20, 30, 0.88);
+      padding: 14px 16px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      z-index: 10;
+      max-width: 280px;
+    }
+    #panel h2 {
+      margin: 0 0 8px 0;
+      font-size: 16px;
+    }
+    .fila-botones {
+      display: flex;
+      gap: 8px;
+      margin: 10px 0;
+    }
+    button {
+      flex: 1;
+      padding: 8px 10px;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: bold;
+      background: #3b82f6;
+      color: white;
+    }
+    button:hover {
+      background: #2563eb;
+    }
+    input[type="range"] {
+      width: 100%;
+    }
+    #info-etapa {
+      font-size: 13px;
+      line-height: 1.4;
+      color: #dbeafe;
+      margin-top: 8px;
+    }
+    #estado-carga {
+      position: fixed;
+      bottom: 14px;
+      left: 14px;
+      background: rgba(0, 0, 0, 0.7);
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      z-index: 10;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="panel">
+    <h2>Nivel del Castillo: <span id="nivel-texto">1</span> / 25</h2>
+    <input id="slider-nivel" type="range" min="1" max="25" value="1" />
+    <div class="fila-botones">
+      <button id="btn-bajar">-1 Nivel</button>
+      <button id="btn-subir">+1 Nivel</button>
+      <button id="btn-max">Nivel 25</button>
+    </div>
+    <div id="info-etapa"></div>
+  </div>
+
+  <div id="estado-carga">Cargando castle.glb...</div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    const escena = new THREE.Scene();
+    escena.background = new THREE.Color(0x1b2232);
+
+    const camara = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+    camara.position.set(5, 4, 7);
+
+    const renderizador = new THREE.WebGLRenderer({ antialias: true });
+    renderizador.setSize(window.innerWidth, window.innerHeight);
+    renderizador.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    document.body.appendChild(renderizador.domElement);
+
+    const controles = new OrbitControls(camara, renderizador.domElement);
+    controles.enableDamping = true;
+
+    // Luces
+    const luzAmbiente = new THREE.AmbientLight(0xffffff, 1.1);
+    escena.add(luzAmbiente);
+
+    const luzDireccional = new THREE.DirectionalLight(0xfff4d6, 1.6);
+    luzDireccional.position.set(6, 10, 6);
+    escena.add(luzDireccional);
+
+    // Luz especial para simular el aura/brillo del nivel 25
+    const luzNivelMax = new THREE.PointLight(0xffd700, 0, 12);
+    luzNivelMax.position.set(0, 3, 0);
+    escena.add(luzNivelMax);
+
+    // Suelo de referencia suave
+    const suelo = new THREE.Mesh(
+      new THREE.CircleGeometry(8, 48),
+      new THREE.MeshStandardMaterial({ color: 0x2a354b, roughness: 0.9 })
+    );
+    suelo.rotation.x = -Math.PI / 2;
+    suelo.position.y = -0.01;
+    escena.add(suelo);
+
+    let modeloCastillo = null;
+    const materialesOriginales = new Map();
+
+    function obtenerEtapa(nivel) {
+      if (nivel <= 4) {
+        return {
+          nombre: 'Etapa 1: Asentamiento inicial',
+          detalle: 'Aspecto base sin modificaciones.',
+          multiplicadorEscala: 1.0,
+          tinteHex: null,
+          metalness: 0.05,
+          roughness: 0.85,
+          emissiveHex: 0x000000,
+          emissiveIntensity: 0,
+          luzMax: 0
+        };
+      }
+      if (nivel <= 9) {
+        return {
+          nombre: 'Etapa 2: Puesto fortificado',
+          detalle: 'Más tamaño y piedra más sólida.',
+          multiplicadorEscala: 1.08,
+          tinteHex: 0xd8dee9,
+          metalness: 0.15,
+          roughness: 0.72,
+          emissiveHex: 0x000000,
+          emissiveIntensity: 0,
+          luzMax: 0
+        };
+      }
+      if (nivel <= 14) {
+        return {
+          nombre: 'Etapa 3: Fortaleza',
+          detalle: 'Estructura más imponente con toque de hierro.',
+          multiplicadorEscala: 1.16,
+          tinteHex: 0xcbd5e1,
+          metalness: 0.35,
+          roughness: 0.55,
+          emissiveHex: 0x111827,
+          emissiveIntensity: 0.1,
+          luzMax: 0
+        };
+      }
+      if (nivel <= 19) {
+        return {
+          nombre: 'Etapa 4: Ciudadela',
+          detalle: 'Mayor escala y acabado plateado/metálico.',
+          multiplicadorEscala: 1.24,
+          tinteHex: 0xe2e8f0,
+          metalness: 0.55,
+          roughness: 0.38,
+          emissiveHex: 0x1e293b,
+          emissiveIntensity: 0.18,
+          luzMax: 0
+        };
+      }
+      if (nivel <= 24) {
+        return {
+          nombre: 'Etapa 5: Bastión Real',
+          detalle: 'Acabado dorado elegante y presencia dominante.',
+          multiplicadorEscala: 1.32,
+          tinteHex: 0xfde68a,
+          metalness: 0.7,
+          roughness: 0.28,
+          emissiveHex: 0x78350f,
+          emissiveIntensity: 0.25,
+          luzMax: 1.2
+        };
+      }
+      return {
+        nombre: 'Etapa 6: Castillo Imperial (NIVEL MÁXIMO 25)',
+        detalle: 'Tamaño máximo, brillo dorado y aura especial.',
+        multiplicadorEscala: 1.42,
+        tinteHex: 0xffdf73,
+        metalness: 0.85,
+        roughness: 0.18,
+        emissiveHex: 0xf59e0b,
+        emissiveIntensity: 0.42,
+        luzMax: 3.5
+      };
+    }
+
+    function aplicarNivel(nivel) {
+      nivel = Math.max(1, Math.min(25, Number(nivel) || 1));
+      document.getElementById('nivel-texto').textContent = nivel;
+      document.getElementById('slider-nivel').value = nivel;
+
+      const etapa = obtenerEtapa(nivel);
+      // Micro-crecimiento extra (+0.5% por nivel) para sentir avance incluso dentro de la misma etapa
+      const microExtra = 1 + (nivel - 1) * 0.005;
+      const escalaFinal = etapa.multiplicadorEscala * microExtra;
+
+      document.getElementById('info-etapa').innerHTML =
+        `<strong>${etapa.nombre}</strong><br>${etapa.detalle}`;
+
+      luzNivelMax.intensity = etapa.luzMax;
+
+      if (!modeloCastillo) return;
+
+      modeloCastillo.scale.setScalar(escalaFinal);
+
+      modeloCastillo.traverse((hijo) => {
+        if (hijo.isMesh && hijo.material) {
+          if (!materialesOriginales.has(hijo.uuid)) {
+            materialesOriginales.set(hijo.uuid, hijo.material.color ? hijo.material.color.clone() : new THREE.Color(0xffffff));
+          }
+          const colorBase = materialesOriginales.get(hijo.uuid).clone();
+          if (etapa.tinteHex) {
+            colorBase.lerp(new THREE.Color(etapa.tinteHex), 0.35);
+          }
+          if ('color' in hijo.material && hijo.material.color) {
+            hijo.material.color.copy(colorBase);
+          }
+          if ('metalness' in hijo.material) {
+            hijo.material.metalness = etapa.metalness;
+          }
+          if ('roughness' in hijo.material) {
+            hijo.material.roughness = etapa.roughness;
+          }
+          if ('emissive' in hijo.material && hijo.material.emissive) {
+            hijo.material.emissive.setHex(etapa.emissiveHex);
+            hijo.material.emissiveIntensity = etapa.emissiveIntensity;
+          }
+          hijo.material.needsUpdate = true;
+        }
+      });
+    }
+
+    const cargador = new GLTFLoader();
+    cargador.load(
+      './castle.glb',
+      (gltf) => {
+        modeloCastillo = gltf.scene;
+
+        // Centrar y apoyar en el suelo automáticamente
+        const caja = new THREE.Box3().setFromObject(modeloCastillo);
+        const centro = caja.getCenter(new THREE.Vector3());
+        modeloCastillo.position.x -= centro.x;
+        modeloCastillo.position.z -= centro.z;
+        modeloCastillo.position.y -= caja.min.y;
+
+        // Escalar automáticamente si el modelo es muy grande o muy pequeño
+        const tamano = caja.getSize(new THREE.Vector3());
+        const mayorLado = Math.max(tamano.x, tamano.y, tamano.z) || 1;
+        const escalaNormalizada = 3 / mayorLado;
+        modeloCastillo.userData.escalaBase = escalaNormalizada;
+
+        const contenedor = new THREE.Group();
+        contenedor.add(modeloCastillo);
+        contenedor.scale.setScalar(escalaNormalizada);
+        escena.add(contenedor);
+        modeloCastillo = contenedor;
+
+        document.getElementById('estado-carga').textContent = 'castle.glb cargado. Arrastra para girar y cambia el nivel.';
+        aplicarNivel(1);
+      },
+      undefined,
+      (error) => {
+        console.error(error);
+        document.getElementById('estado-carga').textContent =
+          'No se pudo cargar ./castle.glb. Ábrelo desde un servidor local o GitHub Pages y revisa el nombre del archivo.';
+      }
+    );
+
+    const slider = document.getElementById('slider-nivel');
+    slider.addEventListener('input', (e) => aplicarNivel(e.target.value));
+
+    document.getElementById('btn-bajar').addEventListener('click', () => {
+      aplicarNivel(Number(slider.value) - 1);
+    });
+
+    document.getElementById('btn-subir').addEventListener('click', () => {
+      aplicarNivel(Number(slider.value) + 1);
+    });
+
+    document.getElementById('btn-max').addEventListener('click', () => {
+      aplicarNivel(25);
+    });
+
+    window.addEventListener('resize', () => {
+      camara.aspect = window.innerWidth / window.innerHeight;
+      camara.updateProjectionMatrix();
+      renderizador.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    function animar() {
+      requestAnimationFrame(animar);
+      controles.update();
+      renderizador.render(escena, camara);
+    }
+    animar();
+  </script>
+</body>
+</html>
 
